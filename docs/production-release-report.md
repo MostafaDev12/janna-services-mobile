@@ -1,0 +1,167 @@
+# Production Release Report — Janna October Services
+
+Date: 2026-12-02. Status values: COMPLETED, VERIFIED, FAILED, BLOCKED, PENDING GOOGLE APPROVAL, REQUIRES OWNER INPUT.
+
+## Summary
+
+| Area | Status |
+|---|---|
+| Flutter domain migration | COMPLETED |
+| Live HTTPS / API verification | VERIFIED (with 2 backend findings, below) |
+| Flutter analyze / test | VERIFIED (0 issues, 3/3 tests) |
+| Debug build compile (new domain) | VERIFIED |
+| Signed release AAB | BLOCKED — upload keystore not on this machine |
+| Backend deployment / DB audit | BLOCKED — no backend checkout or server access |
+| Play Console (upload, production access, release) | BLOCKED — no browser or Publishing API access |
+
+Nothing was uploaded to or submitted in Google Play. No Play status is claimed.
+
+## Corrections to the task brief
+
+- The old API host in this repo was `janna.oybgiveaways.com`, not `project.cangrow.shop`. `project.cangrow.shop` appears nowhere in the mobile repo. Both old hosts were replaced or are unused. `oybgiveaways.com` no longer resolves in DNS.
+- `pubspec.yaml` was already `2.0.3+8` (git history: 1.0.0+1, 2.0.1+6, 2.0.2+7, 2.0.3+8), not `1.0.0+1`. The "use 1.0.1+2" rule would have gone backwards and Play would reject it.
+- The backend is not at `C:\laragon\www\janna-services-backend` on this machine. The only copy found is `D:\janna-backend.zip` (dated May 2026, may differ from live) plus a DB dump `D:\projectcangrowon_janna_db.sql`.
+
+## 1. Backend files changed
+None. No backend checkout or deploy access was available. See "Backend actions required".
+
+## 2. Flutter files changed
+- `lib/core/config/app_config.dart` — default API URL `https://janna.af-devops.xyz/api`; `privacyPolicyUrl`; `isProductionSafeUrl()` guard.
+- `lib/main.dart` — release builds throw if `API_BASE_URL` is not public HTTPS (blocks http, localhost, 127.0.0.1, 10.0.2.2, `.test`, `.local`). `--dart-define` still works; debug builds can still use `http://janna-services-backend.test/api`.
+- `lib/features/home/home_screen.dart` — "Privacy Policy" item in the app-bar language menu (opens the URL externally).
+- `lib/core/i18n/app_strings.dart` — `privacy_policy` string in EN and AR.
+- `test/app_config_test.dart` — new, 3 tests.
+- `pubspec.yaml` — `2.0.3+8` → `2.0.4+9`.
+- `README.md`, `docs/google-play-checklist.md` — new domain.
+
+Cache audit: the app stores only favorites and language in `shared_preferences`; branding is in memory and images use `cached_network_image` keyed by URL. No old-domain URLs are persisted, so no migration was needed and favorites/language are untouched.
+
+## 3. Domains
+- Old: `janna.oybgiveaways.com` (repo), `project.cangrow.shop` (named in brief; absent from repo; returns 404 on `/api/settings`).
+- New: `https://janna.af-devops.xyz` (API: `/api`).
+
+## 4–6. Live verification (run 2026-12-02)
+All returned HTTP 200, `application/json`, valid TLS (curl `ssl_verify_result=0`, no `-k`):
+`/`, `/api/categories`, `/api/providers`, `/api/providers?featured=1`, `/api/banners`, `/api/important-numbers`, `/api/settings`, `/api/search`, plus `?lang=ar` and `?lang=en` on categories and providers, `/api/providers/sabihas-oven` (en and ar, correct localized content) and `/api/providers/sabihas-oven/media`.
+
+- No `cangrow.shop`, `oybgiveaways`, `.test`, localhost or 127.0.0.1 strings in any response.
+- 8 real image URLs from the API (cover, logo, 6 menu/gallery images, plus settings logo) all returned 200 with image content types.
+- Search: the param is `keyword` (`?keyword=Sabiha` returns the provider). `?q=` returns an empty list, which matches the app's use.
+- `/api/settings`: `icon_url` and `google_play_url` are null (data, not an error).
+
+### Findings (backend, NOT fixed — need deploy access)
+1. FAILED: `http://janna.af-devops.xyz/...` returns 200 over plain HTTP — no redirect to HTTPS. Add a redirect (Apache `RewriteRule` / Laravel `URL::forceScheme('https')` in production + redirect middleware).
+2. FAILED: `https://janna.af-devops.xyz/privacy` returns 404. The privacy page exists at **`/privacy-policy`** (200). The app now links to `/privacy-policy`. To also serve `/privacy`, add to `routes/web.php`:
+   `Route::redirect('/privacy', '/privacy-policy');`
+   Play Console should use whichever URL you keep; `/privacy-policy` works today.
+
+Not verified (no backend access): DB absolute URLs, APP_URL, sitemap/robots, Open Graph, CORS, cookies. In the May backend zip, media URLs use `asset('storage/...')`, so they follow the request host and need no DB rewrite; `TrustProxies` has `$proxies` unset — confirm `X-Forwarded-Proto` is trusted if the site sits behind a proxy. Take a DB backup before any change; never run `migrate:fresh` / `db:wipe`.
+
+## 7. Laravel tests
+NOT RUN — no backend checkout or vendor install on this machine.
+
+## 8. Flutter QA
+- `flutter analyze`: No issues found.
+- `flutter test`: 3/3 passed (new tests only; the repo had no tests before).
+- `flutter build apk --debug --dart-define=API_BASE_URL=https://janna.af-devops.xyz/api`: succeeded.
+- Not run: UI/device checks (RTL/LTR, galleries, menu viewer, zoom, phone/WhatsApp/maps links, favorites, offline state). No device or emulator was used. REQUIRES manual verification.
+- `flutter pub get` warned that Windows Developer Mode is off (symlink support); analyze and the debug build still succeeded.
+
+## 9–10. Android configuration
+- applicationId / namespace: `com.jannaoctober.services` (unchanged).
+- compileSdk 36, targetSdk 36 (in `build.gradle.kts`). The current Play requirement was not looked up online; confirm in Play Console.
+- Permissions: only `INTERNET`. No other permissions declared.
+- 16 KB page size / 64-bit libraries: not verified (needs the release bundle inspected).
+
+## 11–12. Version, signing, AAB
+- Final version: **2.0.4+9** (versionName 2.0.4, versionCode 9).
+- The highest versionCode already on Play could not be checked. Because the repo history reached `+8`, `+9` is the next safe value; if Play already has ≥ 9 on any track, raise the number before building.
+- Signing: **BLOCKED**. `android/key.properties` and `android/app/upload-keystore.jks` do not exist on this machine (both are gitignored). The only keystore found (`D:\fahhas-release-signing\fahhas-release.jks`) belongs to another app and was not used. The Gradle build deliberately refuses an unsigned/debug-signed release.
+- AAB path / size / SHA-256: **not produced.**
+
+To build once the keystore is restored (`android/app/upload-keystore.jks` + `android/key.properties`):
+
+```
+flutter clean
+flutter pub get
+flutter analyze
+flutter build appbundle --release --dart-define="API_BASE_URL=https://janna.af-devops.xyz/api"
+keytool -list -v -keystore android/app/upload-keystore.jks     # compare SHA-256 with Play Console > App signing > Upload key certificate
+certutil -hashfile build\app\outputs\bundle\release\app-release.aab SHA256
+```
+If the original keystore is lost, the only route is a Play Console upload-key reset request (owner-only).
+
+## 13–16. Google Play
+No browser automation or Play Publishing API credentials were available, so none of this was attempted:
+- Upload AAB to the existing closed test track — BLOCKED.
+- Apply for production / questionnaire — BLOCKED + REQUIRES OWNER INPUT (tester feedback, engagement, bugs fixed are owner knowledge; none were invented).
+- Production release — BLOCKED / PENDING GOOGLE APPROVAL.
+- Trader status declaration — REQUIRES OWNER INPUT (legal/commercial declaration).
+- Data Safety, content rating, target audience, ads, app access — not inspected.
+
+Draft release notes (only claims supported by the change):
+- en-US: `Updated the app to use the new server address.`
+- ar: `تحديث التطبيق لاستخدام عنوان الخادم الجديد.`
+(The earlier suggestion "improved loading reliability" is not supported by any change or test, so it was dropped.)
+
+## 17. Privacy policy
+URL: `https://janna.af-devops.xyz/privacy-policy` (VERIFIED 200; Arabic/English toggle). Also `/terms-and-conditions` (200). I did not review its text against actual app behavior. Facts the policy must reflect from the code audit: favorites and language are stored locally only; the app sends API requests (with `lang` param) to the backend, so server access logs / IP addresses are processed; no analytics, crash reporting or ads SDKs are in `pubspec.yaml`; phone, WhatsApp and map links open external apps. Developer identity/contact and data-retention wording need owner confirmation. Name/logo rights and any affiliation claims: REQUIRES OWNER INPUT.
+
+## Remaining manual steps
+1. Restore the upload keystore and `key.properties`; build and sign the AAB (commands above).
+2. Check the highest versionCode in Play Console (Test and release > App bundle explorer).
+3. Deploy backend fixes: HTTP→HTTPS redirect, optional `/privacy` alias, confirm APP_URL and trusted proxies; back up first.
+4. Upload the AAB to the existing closed-testing track with the release notes above.
+5. Apply for production, answering the questionnaire with real tester facts; declare trader status; verify Data Safety against the audit above.
+6. Run on a physical device: favorites, RTL/LTR, gallery/menu zoom, call/WhatsApp/map links, offline state.
+
+## Rollback
+- App: `git checkout -- .` or revert to commit `bdc6fb3`; the old `+8` bundle does not need re-upload (Play versionCodes only go forward). If the new domain fails, ship a build with `--dart-define=API_BASE_URL=<working URL>` and a higher versionCode.
+- Backend: nothing was changed.
+
+---
+
+## Update 2 (2026-12-02, follow-up pass)
+
+### Signing key recovery — FAILED (key not found)
+Searched `C:\laragon\www\`, `D:\`, `F:\`, Desktop/Downloads/Documents, `~/.android`, git history of both Janna mobile clones (`git log --all` for `*.jks`, `*.keystore`, `key.properties`: nothing ever committed), and the backend archive. `F:\janna-services-mobile` (the original clone) has no keystore or `key.properties`. Keystores that exist belong to other apps and were NOT used or opened: `cozy-app` (`com.cangrow.cozy`), three "خدمات منطقتي" apps (`tech.brmja.khadmat.customer/merchant`, `tech.brmja.mstershop.delivery`), and `D:\fahhas-release-signing\fahhas-release.jks`. None references `com.jannaoctober.services`.
+- Upload-certificate fingerprint comparison: NOT POSSIBLE (no candidate key, and the Play upload certificate is only visible in Play Console).
+- No replacement key was generated. The upload-key reset workflow is prepared in `docs/backend-and-play-actions.md` §3. Before starting it, check other places the original may live (another PC, cloud drive, USB, password manager, old laptop). Status: REQUIRES OWNER INPUT.
+
+### Backend archive audit (`D:\janna-backend.zip`, extracted read-only to a scratch directory; nothing executed, not deployed)
+- Laravel `^10.10`, PHP `^8.1`; Blade site + REST API; `.git` with remote `github.com/MostafaDev12/janna-services-backend` (could be cloned for a current copy).
+- Image URLs use `asset('storage/...')` (follows the request host); `docs/deployment.md` still describes `project.cangrow.shop` — that is where the old domain came from. Update it to the new domain when the backend is next touched.
+- Privacy page implemented as `Route::view('/privacy-policy', 'legal.privacy')` — no `/privacy` route; no duplicate was created.
+- Root `.htaccess` has no HTTPS redirect; `TrustProxies::$proxies` is unset.
+- The archive contains a `.env` and a May 2026 snapshot; it was not used for anything.
+
+### Live HTTPS redirect — FAILED / NOT DEPLOYED
+`http://` still serves 200. A loop-safe Apache patch plus a Laravel `forceScheme` option is in `docs/backend-and-play-actions.md` §1. It needs cPanel/SSH access; none is available here.
+
+### Privacy policy vs. app behavior — REQUIRES OWNER INPUT
+The live policy mentions analytics, crash reporting, in-app forms and anonymous logging of contact taps; the app code contains none of these (GET-only requests, no analytics/ads SDKs, favorites and language stored on device). It omits local storage and server logs. Details and a suggested replacement paragraph: `docs/backend-and-play-actions.md` §2. Data Safety answers should follow the corrected policy; those are owner declarations.
+
+### Android compliance
+- AGP 8.11.1, Gradle 8.14, Kotlin 2.2.20, NDK 28.2.13676358 (installed), Flutter 3.47.1 / Dart 3.13.1, build-tools 36.0.0, compileSdk 36, targetSdk 36, applicationId `com.jannaoctober.services`.
+- 16 KB check on the **debug** APK (`build/app/outputs/flutter-apk/app-debug.apk`), arm64-v8a, armeabi-v7a, x86_64: `zipalign -c -P 16 -v 4` → "Verification successful"; every native library's ELF LOAD segment alignment is 0x4000 or 0x10000 (≥ 16 KB) per `llvm-readelf`. No fix needed.
+- NOT YET VERIFIED: the **release** AAB (it also contains release `libapp.so` and has different packaging). Repeat the same two checks on the final bundle (extract the AAB's `base/lib/*` or build a universal APK with bundletool; bundletool is not installed here).
+- The current Play target-API requirement was not re-checked online (no web access tool used); targetSdk 36 is the highest installed platform apart from android-37.0.
+
+### Version
+`2.0.4+9` retained. The highest uploaded versionCode on Play could not be read (no Play access). History in git reaches `+8`; `+9` is only safe if no track already holds ≥ 9.
+
+### QA
+`flutter analyze`: no issues. `flutter test`: 3/3 pass. Debug APK builds.
+
+### Google Play access — BLOCKED
+Capabilities checked in this session: no browser-automation tools (no Chrome/Playwright/computer-use MCP), no Play Publishing API credentials (no service-account JSON, no `GOOGLE_APPLICATION_CREDENTIALS`), no fastlane/bundletool. Missing integration: either a browser-automation MCP (e.g. Claude in Chrome) that you sign into yourself, or a Play API service account with release permissions on `com.jannaoctober.services`. Closed testing status, production-access application and production release: NOT INSPECTED / NOT SUBMITTED.
+
+### Git
+Local commit of the verified domain migration + docs + tests (no secrets: scanned diff for passwords/keys and for `.jks`/`key.properties`/`.env`). Not pushed. Deliberately **not** committed because I did not make them: `analysis_options.yaml` (adds analyzer excludes) and `android/gradle.properties` (Flutter auto-migrator added `android.builtInKotlin=false` / `android.newDsl=false`); plus the `android/.kotlin/` crash logs. Review them separately.
+
+### Owner questions (needed to continue)
+1. Can the original `upload-keystore.jks` + `key.properties` be found (another machine/cloud/backup)? If not, shall the upload-key reset be started?
+2. Can you give me a way into Play Console: a browser-automation MCP you log into, or a Play API service account?
+3. Highest versionCode currently on Play (Test and release → App bundle explorer)?
+4. Developer identity / trader status, and whether the privacy policy should be rewritten as proposed.
+5. For the production questionnaire: how testers were recruited, actual feedback received and fixes made.

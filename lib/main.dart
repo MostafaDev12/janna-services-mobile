@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'core/config/app_config.dart';
 import 'core/i18n/app_strings.dart';
 import 'core/i18n/locale_service.dart';
 import 'core/theme/app_theme.dart';
@@ -12,6 +13,15 @@ import 'features/splash/splash_screen.dart';
  
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // A release build must never talk to an HTTP / localhost / emulator / .test
+  // backend (e.g. a forgotten dev --dart-define). Fail fast instead of
+  // shipping a broken app.
+  if (kReleaseMode && !AppConfig.isProductionSafeUrl(AppConfig.apiBaseUrl)) {
+    throw StateError(
+      'Release build refused: API_BASE_URL must be a public HTTPS URL.',
+    );
+  }
 
   // In debug builds, accept self-signed TLS certificates from local dev
   // hosts (Laragon's *.test, plus loopback). Without this, image widgets

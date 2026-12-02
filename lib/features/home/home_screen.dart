@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/config/app_config.dart';
 import '../../core/i18n/app_strings.dart';
 import '../../core/i18n/locale_service.dart';
 import '../../core/theme/app_colors.dart';
@@ -1091,8 +1092,13 @@ class _LanguageSwitcher extends StatelessWidget {
     return PopupMenuButton<String>(
       icon: const Icon(Icons.translate_rounded),
       tooltip: AppStrings.of(context, 'language'),
-      onSelected: (code) =>
-          LocaleService.instance.setLocale(Locale(code)),
+      onSelected: (code) {
+        if (code == 'privacy') {
+          LaunchHelpers.openUrl(AppConfig.privacyPolicyUrl);
+          return;
+        }
+        LocaleService.instance.setLocale(Locale(code));
+      },
       itemBuilder: (ctx) => [
         CheckedPopupMenuItem<String>(
           value: 'en',
@@ -1103,6 +1109,11 @@ class _LanguageSwitcher extends StatelessWidget {
           value: 'ar',
           checked: current == 'ar',
           child: Text(AppStrings.of(ctx, 'language_arabic')),
+        ),
+        const PopupMenuDivider(),
+        PopupMenuItem<String>(
+          value: 'privacy',
+          child: Text(AppStrings.of(ctx, 'privacy_policy')),
         ),
       ],
     );
