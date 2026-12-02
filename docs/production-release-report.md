@@ -165,3 +165,43 @@ Local commit of the verified domain migration + docs + tests (no secrets: scanne
 3. Highest versionCode currently on Play (Test and release → App bundle explorer)?
 4. Developer identity / trader status, and whether the privacy policy should be rewritten as proposed.
 5. For the production questionnaire: how testers were recruited, actual feedback received and fixes made.
+
+---
+
+## Update 3 (2026-12-02): final archive search, replacement upload key, signed AAB
+
+### Final archive search — original key NOT recovered
+- Reviewed the earlier inventory (2,415 candidate files; C:, D:, E:, F:) and read the entry lists (zip central directories, nothing extracted) of 120 readable `.zip` archives, including all C:\laragon user archives, Downloads, and top-level archives on D:\ and F:\. 2 zips were unreadable. Patterns: `*.jks *.keystore *.p12 *.pfx key.properties upload-keystore app-release.aab jannaoctober janna*october janna-services`. **0 hits.**
+- Not listed: `.7z`/`.rar`/`.gz` (the 7z/rar files found are game data and media; no 7-Zip installed; an earlier attempt to list them with `tar.exe` was too slow and was stopped). `.tar` files found are Plugy release bundles.
+- Also checked: Recycle Bin (by name), OneDrive, VS Code local history, Recent items, previous Claude workspaces (transcripts contain only task text, no key paths). `C:\laragon\www\janna-services-mobile` does not exist.
+- Result: original Janna upload key not found. Keystores belonging to other apps were not used.
+
+### Replacement upload key — PENDING GOOGLE PLAY UPLOAD KEY RESET APPROVAL
+- Keystore: `D:\janna-release-signing\janna-upload-key.jks` (PKCS12, RSA 2048, SHA256withRSA, alias `upload`, valid 2026-12-02 → 2054-04-19, subject `CN=Janna October Services, O=Janna October Services, C=EG`).
+- Public certificate for Google: `D:\janna-release-signing\upload_certificate.pem`.
+- Certificate SHA-256: `26:6F:A4:7E:3D:41:C7:5F:76:43:AF:04:70:35:7E:B0:BF:8F:72:11:07:62:B4:5C:6A:ED:A2:7E:1F:9F:70:4D` (same value from the keystore, the PEM, and the signed AAB).
+- Password generated randomly and stored only in `D:\janna-release-signing\.pw`, `android\key.properties` (git-ignored) and the backup; it was never printed. Folder and files restricted to the current Windows user (icacls).
+- Backup: `C:\Users\mostafadev\janna-release-signing-backup\` (jks, pem, password file; hash-identical, owner-only). Copy it to an offline location too — if this key is lost the reset must be repeated.
+- Deviation: Android Studio's bundled keytool is not installed; the installed JDK 17 keytool was used.
+- Google's app signing key was not touched. **Do not upload this AAB until Google approves the upload-key reset.**
+
+### Signing configuration
+`android/key.properties` points at the absolute keystore path with alias `upload`; `build.gradle.kts` still has no debug-signing fallback. Git: `*.jks` and `key.properties` are ignored; `git status` shows neither.
+
+### Release build
+- `flutter clean`, `pub get`: OK. `flutter analyze`: no issues. `flutter test`: 3/3 passed.
+- `flutter build appbundle --release --dart-define="API_BASE_URL=https://janna.af-devops.xyz/api"`: success.
+- AAB: `F:\janna-services-mobile-1\build\app\outputs\bundle\release\app-release.aab`
+- Size: 54,135,134 bytes (51.6 MB)
+- SHA-256: `76091f7fe18826b8a5b112da58d0a2bc6cda11d9097a40158eaded22e5f83027`
+- `jarsigner -verify`: "jar verified"; signer cert = the replacement key above (not the debug key).
+- Merged release manifest: package `com.jannaoctober.services`, versionCode 9, versionName 2.0.4, minSdk 24, targetSdk 36. AAB manifest contains `INTERNET` as its only requested app permission (`DUMP` appears only as a library receiver's required-permission, not a requested one).
+- API: `libapp.so` in arm64-v8a, armeabi-v7a and x86_64 contains `janna.af-devops.xyz/api`; no `janna-services-backend.test/api` or `oybgiveaways` string.
+- 64-bit: arm64-v8a and x86_64 libraries present alongside armeabi-v7a.
+- 16 KB: every native library in the bundle (including release `libapp.so`) has ELF LOAD alignment 0x4000 or 0x10000 (≥ 16 KB). The `armeabi-v7a/libapp.so` is 0x4000. APK zip alignment for the release bundle was checked earlier on the debug APK only; the final per-device APKs that Play generates are 16 KB zip-aligned by AGP 8.11. bundletool is not installed, so no bundletool validation was run. Status: ELF VERIFIED, packaging alignment of final split APKs NOT independently verified.
+
+### Remaining Google Play actions (owner)
+1. Play Console → Janna October Services → App integrity → App signing → **Request upload key reset**; upload `D:\janna-release-signing\upload_certificate.pem` (public certificate only). First, if you still find the original `upload-keystore.jks`, use it instead and discard this key.
+2. Wait for Google's confirmation date; do not upload before it.
+3. Check the highest versionCode across all tracks (App bundle explorer); 9 must be higher. If not, raise `pubspec.yaml` and rebuild.
+4. Upload the AAB to the existing closed-testing track (notes in earlier section), then the production-access questionnaire, trader status, Data Safety, privacy-policy fix and HTTPS redirect as listed above.
