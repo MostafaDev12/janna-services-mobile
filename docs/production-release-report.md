@@ -205,3 +205,33 @@ Local commit of the verified domain migration + docs + tests (no secrets: scanne
 2. Wait for Google's confirmation date; do not upload before it.
 3. Check the highest versionCode across all tracks (App bundle explorer); 9 must be higher. If not, raise `pubspec.yaml` and rebuild.
 4. Upload the AAB to the existing closed-testing track (notes in earlier section), then the production-access questionnaire, trader status, Data Safety, privacy-policy fix and HTTPS redirect as listed above.
+
+---
+
+## Update 4 (2026-12-04): release validation and Firefox automation setup
+
+### Upload key
+Google accepted the upload-key reset. The new key is valid from 2026-12-04 18:58 UTC (20:58 Egypt time). Not yet confirmed inside Play Console (App integrity → App signing → Upload key certificate); that check is part of the upload step. Expected SHA-256: `26:6F:A4:7E:3D:41:C7:5F:76:43:AF:04:70:35:7E:B0:BF:8F:72:11:07:62:B4:5C:6A:ED:A2:7E:1F:9F:70:4D`.
+
+### AAB validation — VERIFIED
+- Artifact: `F:\janna-services-mobile-1\build\app\outputs\bundle\release\app-release.aab` — 54,135,134 bytes, SHA-256 `76091f7fe18826b8a5b112da58d0a2bc6cda11d9097a40158eaded22e5f83027`. Built 2026-12-02 19:36; no source file is newer.
+- bundletool 1.18.3 from the official `google/bundletool` GitHub release (jar SHA-256 `a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29`, equal to the digest GitHub publishes). `bundletool validate`: passes.
+- Manifest: `com.jannaoctober.services`, versionCode 9, versionName 2.0.4, minSdk 24, targetSdk 36; only requested permission is `INTERNET`; no debuggable / cleartext flags.
+- 16 KB: bundle config has `PAGE_ALIGNMENT_16K`; all 12 `.so` files have ELF LOAD alignment >= 0x4000 (arm64-v8a and x86_64 `libapp.so` / `libflutter.so` are 0x10000). A universal APK generated from the AAB passes `zipalign -c -P 16 -v 4` ("Verification successful"); every `.so` is stored uncompressed at a 16 KB-aligned offset. This closes the "packaging alignment not verified" item from Update 3.
+- Signer: the AAB's signing certificate SHA-256 equals the SHA-256 of `D:\janna-release-signing\upload_certificate.pem` (CN=Janna October Services, valid to 2054-04-19). Not debug-signed. (jarsigner's chain warning is expected for a self-signed upload key.)
+- Embedded endpoints in `libapp.so`: only `https://janna.af-devops.xyz/api` and `/privacy-policy`; no localhost or plain-http endpoints.
+- `flutter analyze`: no issues. `flutter test`: 3/3 passed.
+
+### Live checks (2026-12-04)
+`/api/banners`, `/categories`, `/important-numbers`, `/providers`, `/settings`, `/search` and `/privacy-policy`: HTTP 200, valid TLS. All 9 image URLs (banner, covers, logos): 200 with image content types. **Slow:** single images took 3-40 s; fetched concurrently, the banner (703,699 bytes) had not finished after 100 s. Compressing banner/covers and checking host bandwidth is still open (backend work).
+
+### Gradle / analyzer changes — committed
+`android/gradle.properties` (`android.builtInKotlin=false`, `android.newDsl=false`, added by the Flutter migrator) and `analysis_options.yaml` (analyzer excludes) pre-date the AAB build, so the AAB already includes them; they are now committed. `android/.kotlin/` (generated Kotlin caches) is git-ignored via `android/.gitignore`. No signing material is tracked.
+
+### Firefox / Playwright automation
+- Existing setup found: Playwright browsers cache contains Firefox (`firefox-1511`) and Chromium; no MCP server was configured and no Kafo profile/config was found on disk.
+- Registered (local scope for this project): `janna-firefox` = `npx -y @playwright/mcp@latest --browser=firefox --user-data-dir=D:/janna-firefox-profile`. `claude mcp list`: Connected. Persistent profile directory is `D:\janna-firefox-profile` (separate from any other project).
+- A running Claude Code session only loads MCP tools at start, so the browser tools become available after restarting the session in this project (VS Code: reload the Claude Code panel / start a new conversation).
+
+### Google Play, cPanel — NOT STARTED
+No Play Console or cPanel action has been performed. Nothing is uploaded or submitted; no approval is claimed.
