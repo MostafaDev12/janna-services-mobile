@@ -298,3 +298,43 @@ Live tree was git `2fc6ec1` with only `.htaccess` (cPanel PHP handler) and the s
 - `public_html/janna-backend.zip` (805 MB) and `raqmia/` (returns 500) are unused leftovers; not removed.
 - The home banner shows an authority logo ("New Urban Communities Authority"); the owner should confirm the rights to use it.
 - Privacy policy retention wording and the contact address (`mostafa@vowalaa.com`) need the owner's confirmation.
+
+## Update 7 (2026-12-05): production hardening and final verification
+
+Items 1–4 of Update 6's open list were closed or re-assessed; the temporary SSH key used for this pass was removed at the end. The release artifacts were not rebuilt and nothing was uploaded to Google Play.
+
+### Production environment
+- Live `.env`: `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL=https://janna.af-devops.xyz` (only these three lines; `APP_KEY`, DB, mail and other secrets untouched). The previous file is kept on the server as `~/backups/janna-20261205-predeploy/env.before-hardening.bak` (mode 600). The site does not use a config cache, so the change took effect immediately. Verified afterwards: website, admin session, API (both languages), image URLs on the correct host, HTTPS redirect, and 404/error pages with no stack trace, path or secret.
+
+### Public exposure audit
+- The project root is the document root and the root `.htaccess` funnels requests into `public/`. `.env`, `.git`, `composer.json`, `artisan`, `vendor/`, `storage/logs`, `janna-backend.zip` (805 MB) and database files all return 404.
+- **Finding:** the unused legacy app in `raqmia/` has its own `.htaccess` with `RewriteEngine On`, so it bypassed the root rewrite and 16 files inside it were downloadable: an OAuth key file, a 15 MB Laravel log, a payment log, session files and archives. None of their contents were read into this report. Fix (live and in repo `.htaccess`): a narrow `FilesMatch` deny for archive/dump/log/key/keystore extensions and `error_log`, plus `RedirectMatch 403` for `raqmia/project/storage/`. After the change all 16 URLs return 404 and the Janna site and API still return 200. `raqmia/` itself was not modified or deleted, and no backup was moved or deleted. Backup of the previous `.htaccess`: `root.htaccess.before-security.bak`.
+- Because the exposed `raqmia/` key and logs were publicly downloadable for an unknown period, the owner should treat them as compromised: rotate the OAuth key pair and any payment/API credentials that app uses, or retire the app.
+- `.env` file mode is 644 (owner-readable by default on this host). CageFS isolates accounts, and the web server denies the path, but `chmod 600 .env` is a free hardening step. Not changed (outside the authorization).
+
+### Settings logo and unused banner
+- Logo: 905,368 B (1254×1254 PNG, no alpha) → 20,512 B (512×512 PNG8, no alpha, PSNR 48.8 dB, visually identical). Published under a new file name (`…-opt.png`), so every cache refetches; only `app_settings.logo` was repointed, the original file stays on disk and in `~/backups/janna-20261205-predeploy/images-original/` and `D:\janna-backups\20261205-predeploy\`. Rollback: `logo-rollback.sql` in the same folders. Download 0.92 s → 0.35 s. The Flutter app only reads `logo_url` from `/api/settings` (splash and home fallback), so no app change is needed.
+- The unused 1.88 MB banner (2064×762) got a 73 KB JPEG copy next to it. No banner record was changed or removed.
+
+### Menu link
+- The owner added a real link for Sabiha's Oven through the admin form (access log: `POST /admin/providers/11`, row `updated_at` matches). Field-level comparison with the pre-deploy dump shows `menu_url`, my earlier cover swap and `updated_at` as the only differences.
+- Live: API returns `menu_url` for that provider only (the other four are null); the Blade page shows the "عرض المنيو الإلكتروني" button; all 9 menu images remain.
+- Add/edit/remove and unsafe-URL rejection (`javascript:`, `data:`, `file:`, credentials, whitespace, over 2048 chars) are covered by `ProviderMenuUrlTest` (8 tests, 99 assertions) on an isolated database. No production record was edited and no fake link was inserted.
+
+### Privacy and logs
+- `/privacy-policy` renders in Arabic (RTL) and English (LTR). Actual log configuration: Laravel uses the single-file `stack`→`single` channel (no rotation, no `days` limit; last entry 2026-07-03), and cPanel archives web access logs monthly (oldest on disk: November 2026). No fixed retention period is configured anywhere. The policy previously said logs are "removed by the hosting provider's regular log rotation", which was not accurate; it now says no fixed period is set, access logs are archived monthly, and unneeded logs are deleted. Deployed live (backup `privacy.blade.php.before-retention-wording`).
+- Contact address and developer identity in the policy were not changed (owner confirmation needed).
+- The home banner shows the "6th of October City – JANNA – New Urban Communities Authority" emblem. This is government-authority branding; no affiliation is claimed anywhere in the policy or app text, but the owner must document permission to use the emblem or replace the banner.
+
+### Final live smoke test
+62 checks run against the live site: HTTP→HTTPS 301; searches `صيد`, `صيدلية`, `صيدليه`, `صيدليات`, `pharmacy`, `19011`, `١٩٠١١`, `مطعم`, `صابحة` in both `lang=ar` and `lang=en` (pharmacy keywords return 19011 Pharmacy and Seif Pharmacy, digit keywords return 19011 Pharmacy, `مطعم` returns Sabiha's Oven and Casper & Gambini's, `صابحة` returns Sabiha's Oven, nonsense returns none); categories, providers, featured, banners, numbers, settings, details for all 5 providers in both languages (20 keys, legacy keys intact, `menu` count 9 for Sabiha's); 19 unique image URLs all 200 with a 30-day cache header; website `/`, `/search`, provider page, `/privacy-policy`, `/login`; anonymous `/admin/providers` redirects to `/login`; error pages leak nothing; ten sensitive paths return 404. 61 passed; the single failure was a wrong key name in the test script itself (`cover_url` vs the real `cover_image_url`), not a server fault.
+- Remaining weight: five of Sabiha's menu photos are 450–620 KB PNGs. They were not touched (owner content); converting them would cut roughly 2.5 MB per full menu view.
+
+### Release artifact (unchanged)
+`D:\janna-releases\2.0.5+10\janna-october-services-2.0.5+10.aab`, 54,328,366 bytes, SHA-256 `c149d723de383635bf289d2ebe7196fc4c5283b9035f67fa4c12b42e85d72884` (re-verified against `SHA256SUMS.txt`). The owner uploads it to Play manually.
+
+### Owner decisions still open
+1. Rotate or retire anything that lived in `raqmia/` (see above); decide whether to remove that app and `janna-backend.zip`.
+2. Authorization to use the authority emblem in the banner.
+3. Confirm the privacy contact address and a real log-retention period (then rotate the Laravel log, e.g. the `daily` channel with `days`, and set `LOG_LEVEL=error`; the live value is still `debug`).
+4. Optional: `chmod 600 .env`; optimize Sabiha's menu photos.
