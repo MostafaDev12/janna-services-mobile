@@ -338,3 +338,134 @@ Items 1–4 of Update 6's open list were closed or re-assessed; the temporary SS
 2. Authorization to use the authority emblem in the banner.
 3. Confirm the privacy contact address and a real log-retention period (then rotate the Laravel log, e.g. the `daily` channel with `days`, and set `LOG_LEVEL=error`; the live value is still `debug`).
 4. Optional: `chmod 600 .env`; optimize Sabiha's menu photos.
+
+## Update 8 (2026-12-05): final security and release-readiness pass
+
+A fresh temporary SSH key was imported through the owner's existing cPanel session for this pass and removed at the end. No passwords were seen or typed. Nothing was deleted, raqmia was not modified, and no credentials were rotated. Backend commit `4396f1a`. No app rebuild and no Play upload.
+
+### 1. Production hardening
+- Read-only audit first. PHP runs as the account user (`newcangrow`), and the site has no config cache, so Laravel reads `.env` on each request as its owner.
+- `.env` 644 → **600**. Afterwards the website, API, search, privacy page, login page and the owner's authenticated admin session all still work.
+- `APP_ENV=production`, `APP_DEBUG=false` and `APP_URL=https://janna.af-devops.xyz` are unchanged.
+- `LOG_LEVEL` debug → **warning**. The only 10 entries ever logged were errors, so nothing relied on debug output.
+- `LOG_CHANNEL` stack/single → **daily**. Self-test: a debug line was correctly dropped and a warning was written to `laravel-2026-12-05.log`, with mode 640.
+- Retention is `LOG_DAILY_DAYS`, which defaults to 0: nothing is deleted until the owner approves a period. Recommendation: 30 days (`LOG_DAILY_DAYS=30`).
+- The policy wording is unchanged pending owner approval. It already says no fixed period is set.
+- The old `laravel.log` was kept, and its mode is now 640.
+- **Three log systems** exist on this account:
+  - **Laravel application log** (above).
+  - **Apache access logs.** cPanel → Raw Access has "archive monthly" and "remove the previous month's archive at month end" both ticked, so the active domain keeps roughly one to two months.
+  - **PHP error log** (`~/logs/janna_af-devops_xyz.php.error.log`), which has no rotation.
+- Backups: `env.before-final-hardening.bak` (600) and `logging.php.before-final`.
+
+### 2. Sensitive file protection
+- The live smoke test covers `.env`, `.git`, `composer.json`, `artisan`, `vendor/`, `storage/logs`, `database/` and `janna-backend.zip`. All return 404.
+- All 33 inventoried sensitive raqmia paths return 403/404 on **every hostname that reaches this docroot**: `janna.af-devops.xyz`, `janna.cangrow.shop`, `new.cangrow.shop` and `janna.oybgiveaways.com`. That includes the OAuth keys, logs, sessions, `error_log` files, `.git.zip` and asset ZIPs.
+- `/raqmia/.git/*` returns 404.
+- **Scanner "200" hits on `/.env` in old logs are not leaks.** Janna's `.env` (1,229 bytes) was never served. During one burst the same client received 200 with exactly 904 bytes for all 277 requests, including `/`, `phpinfo.php` and a random canary path (`/storage/logs/zzcanary-…`). That is a canned response to scanners, not file content. Repeating the request today with the same User-Agent returns 404.
+
+### 3. raqmia incident
+**Status:**
+- Legacy Laravel 7 app (Passport, PayPal and Instamojo SDKs), 1.1 GB.
+- **Not operational.** Its `.env` has empty DB host, name, user and password, so every page returns 500. Its log shows bot traffic only: a few entries per day Jan–Mar 2026, then nothing until today's probes. Its `.env` also has `APP_ENV=local` and `APP_DEBUG=true`.
+
+**Credential sharing:** none with Janna.
+- A hash comparison of values for keys present in both `.env` files found matches only for driver defaults (`DB_CONNECTION`, `DB_PORT`, cache, session, Redis).
+- `APP_KEY`, the DB and mail values all differ.
+
+**Exposed material** (contents not printed; counts only):
+- **OAuth keys:** Passport `oauth-private.key` and `oauth-public.key` (2021).
+- **`laravel.log`, 15 MB:** 2021–2026. Counts found 0 email addresses, 0 phone numbers, 0 bearer tokens, 0 client secrets, 0 card terms, 806 occurrences of the word "password" (consistent with SQL "access denied" messages) and 5 of "access_token".
+- **`paypal.log`, 2021:** 14 PayPal mentions, 0 tokens or secrets by pattern.
+- **Sessions:** 6 stub files of 202 bytes each from March 2026, with no login marker. The app's session lifetime is 120 minutes, so no live sessions exist.
+- **Error logs:** two `error_log` files.
+- **Source archive:** `.git.zip`, 395 MB. The history has 11 commits and never contained `.env`, key, SQL or log files.
+
+**Payment credentials:** in this code they are stored in the app's database (`Generalsetting`), not in files. That database isn't configured or reachable here.
+
+**Evidence of downloads:**
+- The retained access logs cover `janna.af-devops.xyz` from 2 Nov 2026 and the other hostnames from 31 May to Sep 2026.
+- In that period, no third-party request for any sensitive raqmia path received content.
+- The only 200s are 27 `HEAD` requests (no body) from my own audit on 5 Dec at 13:54, before the block.
+- **This does not prove that no access happened.** The files date from March 2026 (the keys from 2021), and no logs exist before 31 May 2026.
+
+**Evidence preserved:**
+- Location: `~/backups/incident-raqmia-20261205` (mode 700).
+- Contents: the inventory with sizes and SHA-256 hashes of all 55 sensitive-by-name files (not the files themselves), the matched access-log lines, copies of every raw access-log archive (20 files; cPanel would delete November's at month end) and `MANIFEST.sha256`.
+- A copy without IP addresses is in `D:\janna-backups\20261205-predeploy\raqmia-incident\`.
+
+**Containment and rotation plan** (each step needs owner approval):
+1. **Retire raqmia from the docroot.** Move `public_html/raqmia` to `~/archive/raqmia-20261205` (mode 700). This keeps the evidence and removes the remaining attack surface: PHP files still execute there, and `web.config`, `readme.md` and `html/` are still public.
+2. **If raqmia (or a copy) runs anywhere else, rotate there:**
+   - Passport keys: `php artisan passport:keys --force`, then revoke all `oauth_access_tokens` and `oauth_refresh_tokens`.
+   - `APP_KEY`: this invalidates sessions and encrypted cookies.
+   - The PayPal REST client secret and the Instamojo API key and auth token.
+   - The DB and mail passwords used by that deployment.
+3. **No Janna credential rotation is required by the evidence.** Optional extra assurance: change Janna's DB password, because `janna-backend.zip` contains the July `.env` (see 4).
+
+### 4. Old backup `janna-backend.zip`
+- 805,080,339 bytes, dated 2026-07-03. `unzip -t`: no errors. 62,533 files, about 1.0 GB unpacked. SHA-256 recorded in `~/backups/zip-sha256.txt`.
+- It holds a full July snapshot: Janna's code and **Janna's July `.env`**, `vendor/`, and the whole `raqmia/` tree including its keys and logs.
+- **Never downloadable.** The root rewrite sends `/janna-backend.zip` to `public/`, which returns 404, and the file-type rule now denies it too. Only 6 requests appear in the logs, all mine today, all 404.
+- **It is not a duplicate.** No other full snapshot exists (`code.tgz` holds only the changed files). Recommendation: move it to `~/backups/` with mode 600, outside the document root. Delete it only if the git repositories and the DB dumps are accepted as the backup.
+- Not moved (owner approval needed).
+- Disk note: the shared `/home` volume is 97% full (26 GB free).
+
+### 5. Images
+- **Settings logo:** done in Update 7 (905,368 → 20,512 bytes).
+- **Five Sabiha menu photos:** re-encoded as **lossless** WebP with **0 differing pixels**, verified with ImageMagick `compare -metric AE` against each original.
+  - A near-lossless candidate saved 78% but visibly softened prices and small grey text at 2× zoom, so it was rejected.
+  - Sizes (bytes):
+
+    | Image | Before | After |
+    |---|---:|---:|
+    | ZxlwbZ… | 563,220 | 331,874 |
+    | 8pOUKV… | 617,817 | 376,268 |
+    | 092hv7… | 447,416 | 256,072 |
+    | MkG1JD… | 607,038 | 342,340 |
+    | ktdyDK… | 584,689 | 331,340 |
+    | **Total (5 images)** | **2,820,180** | **1,637,894 (−41.9%)** |
+
+  - The full 9-image menu went from 3,579,589 to 2,397,303 bytes.
+  - Versioned names (`…-v2.webp`). Only those five `provider_media.image` values were repointed.
+  - Originals stay on disk and in `images-original/menu-*.png` (hashes verified). Rollback: `menu-rollback.sql`.
+  - The `xtramenu.com` link and all menu content are unchanged. WebP is decoded natively by Flutter on Android and by every current browser.
+
+### 6. Branding and privacy
+- The live policy (EN/LTR, AR/RTL) matches the app and server:
+  - The app needs only the `INTERNET` permission.
+  - No analytics, crash-reporting or ad SDKs.
+  - Language and favorites stay in on-device storage.
+  - The website contact form exists and stores what is typed.
+  - The website loads Google Fonts and jsDelivr assets, as stated.
+  - HTTP redirects to HTTPS.
+  - The policy states no fixed log-retention period, which is still true.
+- Contact address and developer identity: unchanged, pending owner confirmation.
+- The banner's "New Urban Communities Authority" emblem needs documented permission. It was not removed or replaced, and no government or compound-management affiliation is claimed.
+
+### 7. Final smoke test
+- The script's wrong key name (`cover_url`) was fixed to the real `cover_image_url`. No check was removed or relaxed.
+- **62 of 62 passed:**
+  - HTTPS redirect.
+  - 18 searches, the no-match and one-character cases.
+  - 8 endpoints, 10 detail responses (5 providers × 2 languages; `menu_url` set only for Sabiha's Oven, 9 menu items).
+  - 19 images (none over 400 KB now), the 30-day cache header and 5 web pages.
+  - Anonymous admin access redirects to `/login`.
+  - Safe error pages and 10 blocked sensitive paths.
+  - Legacy detail keys intact; optimized logo served.
+- Also verified: the authenticated admin page, and that the menu images are served as `image/webp`.
+- Running the script three times back to back produced HTTP 429. That is the API limit of 60 requests per minute per IP working as intended; a single run after the window reset passed.
+- **Operational note:** many mobile users can share one carrier IP address. If 429 responses appear in the logs as usage grows, raise the limit in `RouteServiceProvider`.
+- Backend tests: 49 tests, 295 assertions, OK.
+
+### 8. Release artifact (unchanged)
+`D:\janna-releases\2.0.5+10\janna-october-services-2.0.5+10.aab`, 54,328,366 bytes, SHA-256 `c149d723de383635bf289d2ebe7196fc4c5283b9035f67fa4c12b42e85d72884` (re-verified). No mobile issue was found, so there was no rebuild and no new key. The owner uploads it to Play manually.
+
+### Owner decisions
+1. raqmia: approve retiring it from the docroot, and run the rotation steps above wherever that app or its keys are still used.
+2. Approve moving `janna-backend.zip` out of `public_html` (mode 600), or deleting it.
+3. Approve a log-retention period (30 days recommended). Then set `LOG_DAILY_DAYS=30` and update the policy wording.
+4. Confirm the privacy contact address.
+5. Document permission for the authority emblem, or replace the banner.
+
+**Release blockers: none.** The items above are hygiene and governance, not defects in the app or the release build.
