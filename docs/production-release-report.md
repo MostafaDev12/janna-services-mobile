@@ -268,3 +268,33 @@ SSH `afdevops@af-devops.xyz` (approved by the owner) reaches the same server (88
 Release notes (upload only after the backend deployment above):
 - en-US: `Improved search in Arabic and English, including category names (such as "pharmacy") and Arabic or Western digits. Providers with an online menu now show a "View Online Menu" button.`
 - ar: `تحسين البحث بالعربية والإنجليزية، بما في ذلك أسماء الأقسام (مثل "صيدلية") والأرقام العربية والإنجليزية. إضافة زر "عرض المنيو الإلكتروني" لمقدمي الخدمة الذين لديهم منيو على الإنترنت.`
+
+---
+
+## Update 6 (2026-12-05): live deployment of the search + menu_url backend
+
+### Hosting account
+`janna.af-devops.xyz` (A 88.99.91.175; DNS at GoDaddy) is its own cPanel account **`newcangrow`**, not `afdevops`. Home `/home/newcangrow`, project and document root `/home/newcangrow/public_html` (Laravel 10.50.2, PHP ea-php81, MySQL 8.0.36, DB `newcangrow_janna_db`). Found via the cPanel login on the domain; the owner signed in themselves in the dedicated Firefox profile, and a temporary SSH key was imported through cPanel for the work and **removed afterwards** (server `authorized_keys`, local key and config).
+
+### Audit before changes
+Live tree was git `2fc6ec1` with only `.htaccess` (cPanel PHP handler) and the storage symlink modified, so none of the 14 replaced files had production edits (sha256 matched the repo). Migrations were current up to `2026_07_03_*`. Data: 8 categories, 5 providers (all active), 9 media, 1 banner, 8 numbers, 1 admin.
+
+### Backup
+`/home/newcangrow/backups/janna-20261205-predeploy` (mode 700) and a copy in `D:\janna-backups\20261205-predeploy`: `db.sql.gz`, `code.tgz`, original images, `.htaccess` and privacy-view backups, `image-rollback.sql`. gzip test passed, SHA-256 matched after download, and the dump was restored into a scratch MySQL with identical row counts.
+
+### Deployed
+- Commit `727bfb9` (14 changed + 6 new files, checksums verified) and migrations `2026_12_05_000001/000002` (additive). `search:rebuild`: 8 categories and 5 providers indexed. Only the view cache was cleared (the site has no config/route cache). Row counts unchanged afterwards. No `migrate:fresh`, `db:wipe` or seeder was run.
+- Commit `f3774f3`: HTTP→HTTPS 301 (query kept; ACME paths exempt), 30-day image cache headers, corrected bilingual privacy policy (updated 2026-12-05).
+- Images: banner 704 KB → 63 KB and Sabiha's Oven cover 2.26 MB → 214 KB (JPEG copies; the two DB rows were repointed, the original files stay on disk and in the backup). Gallery and menu images were not touched. Settings logo (905 KB PNG, loaded at app start) and one unused 1.9 MB banner file were left as they are.
+
+### Live verification
+- Arabic, English and digit searches (all keywords from the task, both `lang` values) return the right providers; `xyzzy` returns none; admin provider search uses the same logic.
+- 23 endpoints/pages return 200; the details response has 20 fields (19 original + `menu_url`, null for all providers). Image URLs return 200; banner 3.1 s → 0.4 s.
+- Admin edit form shows the label, helper text and input in both languages. Website button hidden (no link) and menu images still shown.
+- **Not tested live:** add/edit/remove of a real menu URL (no authorized real link was available; none was invented; covered by automated tests), inactive-record exclusion (all live records are active; covered by tests), and the APK on a phone (no device attached).
+
+### Open items
+- Live `.env` still has `APP_ENV=local`, `APP_DEBUG=true`, `APP_URL=https://janna.cangrow.shop`; recommended `production` / `false` / `https://janna.af-devops.xyz`, then `php artisan config:clear`. Not changed (outside the authorization).
+- `public_html/janna-backend.zip` (805 MB) and `raqmia/` (returns 500) are unused leftovers; not removed.
+- The home banner shows an authority logo ("New Urban Communities Authority"); the owner should confirm the rights to use it.
+- Privacy policy retention wording and the contact address (`mostafa@vowalaa.com`) need the owner's confirmation.
