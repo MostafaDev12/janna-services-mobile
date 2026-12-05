@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -49,6 +50,44 @@ class LaunchHelpers {
     final uri = Uri.tryParse(trimmed);
     if (uri == null || !uri.hasScheme) return;
     await _launchOrCopy(uri, fallback: trimmed);
+  }
+
+  /// Returns the URI for an external http(s) link, or null when [url] is
+  /// empty, malformed or uses any other scheme (javascript:, file:, data:…).
+  static Uri? safeWebUri(String? url) {
+    final trimmed = url?.trim() ?? '';
+    if (trimmed.isEmpty) return null;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null) return null;
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme != 'https' && scheme != 'http') return null;
+    if (uri.host.isEmpty || uri.userInfo.isNotEmpty) return null;
+    return uri;
+  }
+
+  /// Test hook: replaces `launchUrl` so widget tests can observe launches.
+  @visibleForTesting
+  static Future<bool> Function(Uri uri, LaunchMode mode)? launcherOverride;
+
+  /// Opens an external web page (e.g. an online menu), preferring the user's
+  /// browser. Returns false — never throws — when the URL is unsafe or no app
+  /// could open it, so the caller can show a localized error.
+  static Future<bool> openExternalWebUrl(String? url) async {
+    final uri = safeWebUri(url);
+    if (uri == null) return false;
+    final launch = launcherOverride ??
+        (Uri u, LaunchMode m) => launchUrl(u, mode: m);
+    for (final mode in const [
+      LaunchMode.externalApplication,
+      LaunchMode.platformDefault,
+    ]) {
+      try {
+        if (await launch(uri, mode)) return true;
+      } catch (_) {
+        // Try the next mode.
+      }
+    }
+    return false;
   }
 
   static Future<void> _launchOrCopy(Uri uri, {required String fallback}) async {

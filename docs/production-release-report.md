@@ -235,3 +235,36 @@ Google accepted the upload-key reset. The new key is valid from 2026-12-04 18:58
 
 ### Google Play, cPanel — NOT STARTED
 No Play Console or cPanel action has been performed. Nothing is uploaded or submitted; no approval is claimed.
+
+---
+
+## Update 5 (2026-12-05): bilingual search fix, external menu link, 2.0.5+10
+
+### Arabic search: root cause (backend)
+The live API returned nothing for `صيد` / `صيدلية`, but did return results for `pharmacy`, `19011` and `١٩٠١١`. The cause is in `SearchController` (and the `keyword` filters of `/api/providers`, the website and admin): they only searched the legacy single-language columns `name`, `description`, `short_description` and `address`. The 2026-05-18 bilingual migration copied those legacy values into `*_en`, so they hold English text. Arabic exists only in `*_ar`, which was never searched, and category names were not searched at all. `١٩٠١١` matched only because MySQL `utf8mb4_unicode_ci` treats Arabic-Indic digits as Western digits, so it matched the English "19011". Encoding, collation, locale middleware and the Flutter URL encoding were all correct.
+
+### Backend (repo `janna-services-backend`, commit `727bfb9` on `main`, pushed)
+- Search across `name_ar/name_en/name`, descriptions, addresses, phone and WhatsApp, plus the provider's category names and descriptions, in both languages whatever `lang` is. Results are ranked: exact name > name prefix > partial name > category > description/address. Only active providers in active categories are returned. Same pagination and response shape.
+- Normalization is done in PHP: diacritics and Tatweel removed; أ/إ/آ/ٱ→ا, ى→ي, ة→ه, ؤ→و, ئ→ي; Arabic and Persian digits → 0-9; English lower-cased. Also conservative plural stems (صيدليات↔صيدلية, pharmacies↔pharmacy, ال) and a short synonym list. The results are stored in additive `search_name` / `search_text` columns, refreshed on every save (`php artisan search:rebuild` after bulk SQL edits).
+- `menu_url` (nullable VARCHAR 2048, additive migration): admin field below "Location URL", http(s) only (javascript:, data:, file:, credentials and malformed links are rejected), returned by `/api/providers/{slug}` (`null` when unset), and a "View Online Menu" button on the public provider page.
+- Tests: 47 tests, 279 assertions, passing on in-memory SQLite (PHP 8.4) and on a throwaway MySQL 8.0 (PHP 8.1). With the old search code, 17 of the new search tests fail.
+- Rehearsal: the July DB dump was imported into a throwaway MySQL and the pending migrations were run; all Task 9 keywords then returned the pharmacies, and every existing endpoint returned 200.
+
+### Live deployment: BLOCKED (nothing changed on the server)
+SSH `afdevops@af-devops.xyz` (approved by the owner) reaches the same server (88.99.91.175), but that cPanel account does not host Janna: it has no `janna` subdomain, no `janna` DNS record and no Janna files, and other accounts are hidden (CageFS). Access to the account that serves `janna.af-devops.xyz` is needed. Ready-to-apply package: `D:\janna-backend-deploy\2026-12-05-search-menu.zip` (runbook `DEPLOY.md`, also in the backend repo as `docs/deployment-2026-12-05-search-menu.md`). **The Arabic search fix and the menu button only take effect after this deployment.**
+
+### Flutter
+- `ProviderDetails.menuUrl` parsed from `menu_url` (http/https only; missing, null or unsafe → null, so older backends still work).
+- New `ExternalMenuButton`: full width, rounded, brand teal, menu_book + open_in_new icons, RTL/LTR. It sits directly below Call / WhatsApp / Location, is hidden when there is no link, opens the external browser, and shows a localized error if the link can't be opened. The menu image gallery is unchanged (images only, link only, both, or neither).
+- Search: new `SearchRepository` and `ProviderSearchController`. Debounced; starts at 2 characters; a request generation counter means stale responses can never replace newer ones; "No results" is only shown after the current request finishes; Retry works (before, it was a no-op for the same keyword); further pages load on scroll. Phones get a compact one-column list (`ProviderListTile`) instead of a half-empty 2-column grid; tablets keep the card grid.
+- `flutter analyze`: no issues. `flutter test`: 32/32 passed (3 existing + 29 new).
+
+### Release 2.0.5+10 (versionCode 10; owner confirmed 9 was the highest on Play)
+- AAB: `D:\janna-releases\2.0.5+10\janna-october-services-2.0.5+10.aab`, 54,328,366 bytes, SHA-256 `c149d723de383635bf289d2ebe7196fc4c5283b9035f67fa4c12b42e85d72884`.
+- APK (for direct phone testing): `D:\janna-releases\2.0.5+10\janna-october-services-2.0.5+10.apk`, 55,463,961 bytes, SHA-256 `c5f7223487d73c1cce10ca0eb8c37d3fb1cdc1db63e7e739886675c85eef7ff7`, APK Signature Scheme v2 verified.
+- Checks: `bundletool validate` passes. Package `com.jannaoctober.services`, versionName 2.0.5, minSdk 24, compile/targetSdk 36, only `INTERNET` requested. Both files are signed with the upload key (SHA-256 `26:6F:A4:…:70:4D`, same as `upload_certificate.pem`). arm64-v8a, armeabi-v7a and x86_64 are present; every `.so` has ELF LOAD alignment ≥ 0x4000; `PAGE_ALIGNMENT_16K`; the universal APK from the bundle and the release APK both pass `zipalign -c -P 16`. `libapp.so` contains only `https://janna.af-devops.xyz/api` and `/privacy-policy`.
+- Nothing was uploaded to Play, and the production-access application was not touched.
+
+Release notes (upload only after the backend deployment above):
+- en-US: `Improved search in Arabic and English, including category names (such as "pharmacy") and Arabic or Western digits. Providers with an online menu now show a "View Online Menu" button.`
+- ar: `تحسين البحث بالعربية والإنجليزية، بما في ذلك أسماء الأقسام (مثل "صيدلية") والأرقام العربية والإنجليزية. إضافة زر "عرض المنيو الإلكتروني" لمقدمي الخدمة الذين لديهم منيو على الإنترنت.`

@@ -14,6 +14,7 @@ import '../../shared/widgets/gallery_viewer.dart';
 import '../../shared/widgets/loading_view.dart';
 import '../favorites/favorites_service.dart';
 import 'providers_repository.dart';
+import 'widgets/external_menu_button.dart';
 
 class ProviderDetailsScreen extends StatefulWidget {
   const ProviderDetailsScreen({super.key, required this.slug});
@@ -67,15 +68,15 @@ class _ProviderDetailsScreenState extends State<ProviderDetailsScreen> {
               body: ErrorView(error: snapshot.error, onRetry: _reload),
             );
           }
-          return _DetailsBody(provider: snapshot.data!);
+          return ProviderDetailsBody(provider: snapshot.data!);
         },
       ),
     );
   }
 }
 
-class _DetailsBody extends StatelessWidget {
-  const _DetailsBody({required this.provider});
+class ProviderDetailsBody extends StatelessWidget {
+  const ProviderDetailsBody({super.key, required this.provider});
 
   final ProviderDetails provider;
 
@@ -202,6 +203,12 @@ class _DetailsBody extends StatelessWidget {
                   whatsapp: provider.whatsapp,
                   locationUrl: provider.locationUrl,
                 ),
+                // Optional external menu link, directly below the actions.
+                // Independent of the uploaded menu images further down.
+                if (provider.hasExternalMenu) ...[
+                  if (hasPhone || hasWa || hasMap) const SizedBox(height: 10),
+                  ExternalMenuButton(url: provider.menuUrl),
+                ],
                 const SizedBox(height: 16),
                 if ((provider.shortDescription ?? '').isNotEmpty)
                   Text(

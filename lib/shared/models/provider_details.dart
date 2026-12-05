@@ -1,3 +1,4 @@
+import '../../core/utils/launch_helpers.dart';
 import 'provider_media.dart';
 
 /// Full provider returned by `/providers/{slug}`.
@@ -14,6 +15,7 @@ class ProviderDetails {
     this.whatsapp,
     this.address,
     this.locationUrl,
+    this.menuUrl,
     this.workingHours,
     this.coverImageUrl,
     this.logoUrl,
@@ -34,6 +36,10 @@ class ProviderDetails {
   final String? whatsapp;
   final String? address;
   final String? locationUrl;
+
+  /// Optional external (online) menu link; null when not set or not a safe
+  /// http(s) URL. Independent of the uploaded [menu] images.
+  final String? menuUrl;
   final String? workingHours;
   final String? coverImageUrl;
   final String? logoUrl;
@@ -49,6 +55,7 @@ class ProviderDetails {
   bool get isInsideCompound => areaType == 'inside_compound';
   bool get hasGallery => gallery.isNotEmpty;
   bool get hasMenu => menu.isNotEmpty;
+  bool get hasExternalMenu => menuUrl != null;
   bool get hasProducts => products.isNotEmpty;
 
   factory ProviderDetails.fromJson(Map<String, dynamic> j) {
@@ -72,6 +79,8 @@ class ProviderDetails {
       whatsapp: j['whatsapp'] as String?,
       address: j['address'] as String?,
       locationUrl: j['location_url'] as String?,
+      // Older backends omit the key; non-strings and unsafe URLs become null.
+      menuUrl: _parseMenuUrl(j['menu_url']),
       workingHours: j['working_hours'] as String?,
       coverImageUrl: j['cover_image_url'] as String?,
       logoUrl: j['logo_url'] as String?,
@@ -84,5 +93,10 @@ class ProviderDetails {
       products: mediaList('products'),
       banners: mediaList('banners'),
     );
+  }
+
+  static String? _parseMenuUrl(Object? raw) {
+    if (raw is! String) return null;
+    return LaunchHelpers.safeWebUri(raw) == null ? null : raw.trim();
   }
 }
