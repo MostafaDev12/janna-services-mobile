@@ -469,3 +469,59 @@ A fresh temporary SSH key was imported through the owner's existing cPanel sessi
 5. Document permission for the authority emblem, or replace the banner.
 
 **Release blockers: none.** The items above are hygiene and governance, not defects in the app or the release build.
+
+## Update 9 (2026-12-07): pagination fix (backend only)
+
+This update changes only the web pages: the public site and the admin dashboard. The Flutter app, the AAB and Google Play are unchanged.
+
+### Root cause
+Laravel 10 renders `links()` with its default **Tailwind** view. The site uses Bootstrap 5.3 and loads no Tailwind CSS, so:
+- the arrow SVGs had no size and stretched to the page width (295–1538 px);
+- the separate mobile and desktop copies both showed: 2 control sets and 4 previous/next buttons;
+- the pagination block was 702–3188 px tall;
+- the labels were English on the Arabic site, because the project had no `lang/*/pagination.php`.
+
+### Fix (backend `272b487`, docs `d6a832f`, pushed)
+- `Paginator::useBootstrapFive()` plus a custom default view, `resources/views/pagination/janna.blade.php`:
+  - one control set;
+  - fixed 16 px arrows that follow RTL/LTR;
+  - `aria-current` on the current page and `aria-disabled` on disabled steps;
+  - localized summary and labels (السابق / التالي / «عرض … إلى … من إجمالي … نتيجة», and Previous / Next / "Showing … to … of … results").
+- Admin routes always render English/LTR, aligned under the table. Public pages are centered under the listing.
+- Styles go through Bootstrap's `--bs-pagination-*` variables in `resources/views/pagination/styles.blade.php`:
+  - dark-teal active page and white inactive buttons;
+  - buttons 36–38 px high.
+  - A container query on the available width collapses distant pages to "…" and hides the step labels visually (screen readers still get them).
+- `withQueryString()` added where it was missing (admin banners, categories, messages, important numbers; public category page). Filters and the language now persist on every page link. The filter forms have no `page` field, so changing a filter returns to page 1.
+- No queries, page sizes or data changed. Tests: 60 tests and 421 assertions pass, including 11 new pagination tests.
+- The API `meta`/`links` payload is unchanged: 6 live responses are byte-identical before and after.
+
+### Live verification (https://janna.af-devops.xyz)
+- **Layout:** tested at 360, 390, 768, 1024, 1440 and 1920 px in Firefox Developer Edition on:
+  - public `/providers` pages 1–3 (Arabic), page 2 (English);
+  - Arabic search page 2;
+  - admin `/admin/providers` pages 1–3.
+
+  Every page and width showed 1 control set, 2 arrows, a single row, 16 px icons, 36 px (narrow) or 38 px buttons, and no horizontal overflow.
+- **Behaviour:** 26 of 26 functional checks pass:
+  - first, middle and last page;
+  - single-page and empty results show no pagination;
+  - inside/near, featured, category and keyword filters, Arabic and English, kept across pages.
+
+  The admin `keyword` filter is also kept across pages. Every other admin listing returns 200 with no Tailwind markup.
+- **Evidence:** screenshots and metrics are in `D:\janna-backups\pagination-20261207\` (`before\`, `preview\`, `after\`, `api-before\`, `api-after\`). Server backup of the replaced files: `~/backups/janna-20261207-pagination/files-before.tgz`.
+
+### Provider count: 32, not 35
+The database holds 32 providers: all active, all public, none soft-deleted (the table has no soft-delete column).
+
+The other 3 were hard-deleted on 2026-12-07 between 16:59 and 17:00 with the admin Delete button, from `/admin/providers?page=3`:
+- Casper & Gambini's (id 1);
+- 19011 Pharmacy (id 3);
+- Seif Pharmacy (id 4).
+
+They can be restored from the 2026-12-05 database backup if the owner wants them back. Nothing was restored or changed.
+
+### Open items
+1. `resources/views/admin/messages/` and 158 other files are owned by root, so that one view kept its old wrapper. It already uses the new pagination. A host-side `chown -R newcangrow:newcangrow ~/public_html` fixes the ownership.
+2. The public area filter's empty option reads "All categories"; it should read "All areas". This is a label bug and was not changed.
+3. Owner decision: restore the 3 deleted providers or not.
